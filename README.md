@@ -106,7 +106,7 @@ Ask ───► embed question ─► hybrid search: vector similarity + keywor
 ## Decisions and trade-offs
 
 - **Refuse rather than guess.** The decision I'd defend hardest. Some answerable questions will be refused when the evidence is weak; I chose that over confident wrong answers because users said a wrong answer is worse than none. The threshold (`MIN_SIMILARITY`) is configurable.
-- **Each question stands alone (no chat memory).** Follow-ups like "what about the second one?" don't work. In exchange, every answer is traceable to sources alone, and deleting a document can't leave traces in a conversation.
+- **Limited chat memory, on purpose.** A question with no subject of its own ("please explain in a simple way", "tell me more") is treated as a follow-up and searched together with the previous question (within 30 minutes). Only the earlier *question* is reused, never the earlier *answer*, so every answer is still built from sources and checked for citations, and deleting a document can't leave its text inside a conversation. Full multi-turn memory would make answers harder to trace.
 - **Postgres + pgvector instead of a vector database.** One database means user filtering, versioning and cascading deletes are plain SQL in one transaction. At this scale (one user's documents) it's fast enough, and the HNSW index is a one-line addition when it isn't.
 - **Old versions are deleted, not archived.** Simplest way to guarantee old text never appears in answers. Trade-off: you can't compare v1 and v2.
 - **The original file isn't stored.** Less to protect and less to delete. Trade-off: no "open the original PDF at page 4" link; the citation shows the extracted passage instead.
@@ -118,7 +118,7 @@ Ask ───► embed question ─► hybrid search: vector similarity + keywor
 
 - **OCR for scanned PDFs.** Detected and reported clearly instead. OCR quality on tables is its own project.
 - **Password reset / email verification.** Needs an email provider; not core to the question being tested.
-- **Multi-turn conversation memory.** See above: it weakens traceability.
+- **Full multi-turn conversation memory.** Only simple follow-ups are supported; see above.
 - **Sharing documents between users / teams.** Privacy by default was the stated need; sharing is a later feature with its own permission model.
 - **Excel / PowerPoint / images.** PDF, Word and text cover the brief's documents; more parsers are easy to add in `parse.ts`.
 - **Streaming answers.** Answers are short and must pass the citation check before being shown, which streaming would complicate.
