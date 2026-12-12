@@ -70,6 +70,74 @@ describe('upload and answers with sources', () => {
   })
 })
 
+describe('small talk', () => {
+  it('answers greetings with a help message, without sources', async () => {
+    const { agent } = await newUser()
+    const before = await agent.post('/api/chat').send({ question: 'hii' })
+    expect(before.body.exchange.answer).toMatch(/How can I help you\? Upload a document/)
+    await upload(agent, 'contract.pdf', fixture('contract_v1.pdf'))
+    const res = await agent.post('/api/chat').send({ question: 'Hello!' })
+    expect(res.body.exchange).toMatchObject({ found: true, citations: [] })
+    expect(res.body.exchange.answer).toContain('contract.pdf')
+    const thanks = await agent.post('/api/chat').send({ question: 'thankyou for helping me to understand this document' })
+    expect(thanks.body.exchange.answer).toMatch(/^You're welcome/)
+    const thanksThenAsk = await agent.post('/api/chat').send({ question: 'thanks, but what is the premium hosting price?' })
+    expect(thanksThenAsk.body.exchange.citations.length).toBeGreaterThan(0)
+    // A real question is never treated as small talk.
+    const real = await agent.post('/api/chat').send({ question: 'hi, what is the premium hosting price?' })
+    expect(real.body.exchange.citations.length).toBeGreaterThan(0)
+  })
+})
+
+describe('editing a question', () => {
+  it('deletes the edited exchange and everything after it, only for its owner', async () => {
+    const { agent } = await newUser()
+    const other = await newUser()
+    await upload(agent, 'contract.pdf', fixture('contract_v1.pdf'))
+    const first = (await agent.post('/api/chat').send({ question: 'What is the premium hostng price?' })).body.exchange
+    await agent.post('/api/chat').send({ question: 'thanks' })
+
+    expect((await other.agent.delete(`/api/chat/${first.id}`)).status).toBe(404)
+    const del = await agent.delete(`/api/chat/${first.id}`)
+    expect(del.body).toMatchObject({ ok: true, deleted: 2 })
+    expect((await agent.get('/api/chat/history')).body.exchanges).toEqual([])
+    // "Clear chat" still works alongside the new route.
+    expect((await agent.delete('/api/chat/history')).status).toBe(200)
+  })
+})
+
+describe('follow-up questions', () => {
+  it('answers "explain it simply" using the previous question, with sources', async () => {
+    const { agent } = await newUser()
+    await upload(agent, 'contract.pdf', fixture('contract_v1.pdf'))
+    // With nothing to follow up on, a subject-less question is refused.
+    const alone = await agent.post('/api/chat').send({ question: 'please can you explain in simple way' })
+    expect(alone.body.exchange.found).toBe(false)
+
+    await agent.post('/api/chat').send({ question: PRICE_QUESTION })
+    const followUp = await agent.post('/api/chat').send({ question: 'please can you explain in simple way' })
+    expect(followUp.body.exchange.found).toBe(true)
+    expect(followUp.body.exchange.citations[0].documentName).toBe('contract.pdf')
+    expect(followUp.body.exchange.answer).toContain('4,500')
+  })
+})
+
+describe('questions about the app itself', () => {
+  it('explains DocChat when the documents have no answer, but lets documents win', async () => {
+    const { agent } = await newUser()
+    await upload(agent, 'contract.pdf', fixture('contract_v1.pdf'))
+    const meta = await agent.post('/api/chat').send({ question: 'can you say about what this website is currently doing' })
+    expect(meta.body.exchange).toMatchObject({ found: true, citations: [] })
+    expect(meta.body.exchange.answer).toMatch(/^This is DocChat/)
+
+    // A document about some other app is answered from the document, with a source.
+    await upload(agent, 'yanvay.txt', Buffer.from('The Yanvay app helps electronics companies source components.'))
+    const doc = await agent.post('/api/chat').send({ question: 'What does the Yanvay app help with?' })
+    expect(doc.body.exchange.citations[0].documentName).toBe('yanvay.txt')
+    expect(doc.body.exchange.answer).not.toMatch(/DocChat/)
+  })
+})
+
 describe('privacy between users', () => {
   it("never shows one user's documents, answers or text to another user", async () => {
     const alice = await newUser()
